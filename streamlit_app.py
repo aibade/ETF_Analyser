@@ -482,7 +482,7 @@ def fmt_cell(k, v):
 def pinned_table(rows, cols, sortcol, asc):
     """Eine Tabelle: Zeile 0 = 'steigend/gesamt' (immer oben, nicht sortiert), darunter die Daten nach sortcol sortiert.
     Alles als Text (kein Mischtyp je Spalte); Farben kommen aus einem getrennten Style-Frame.
-    -> (Styler, Liste der Ticker in Anzeigereihenfolge ab Zeile 2; Zeile 0 = Summe, Zeile 1 = Trennlinie)."""
+    -> (Styler, Liste der Ticker in Anzeigereihenfolge ab Zeile 1; Zeile 0 = Summe)."""
     df, _ = make_table(rows, cols)
     if sortcol not in df.columns:
         sortcol = '1W %' if '1W %' in cols else cols[0]
@@ -502,11 +502,8 @@ def pinned_table(rows, cols, sortcol, asc):
             up, tot = int((v > 0).sum()), len(v)
             top[c] = '%d/%d' % (up, tot)
             topcss[c] = 'color:%s' % (UP if tot and up * 2 > tot else DN if tot and up * 2 < tot else '#9aa0a6')
-    # Trennlinie: Streamlit-Tabellen kennen keine Rahmenlinien -> eigene Zeile mit grauem Hintergrund
-    sep = {c: '' for c in df.columns}
-    sepcss = {c: 'background-color:#8a8f98' for c in df.columns}
-    disp = pd.concat([pd.DataFrame([top, sep], columns=df.columns), disp], ignore_index=True)
-    css = pd.concat([pd.DataFrame([topcss, sepcss], columns=df.columns), css], ignore_index=True)
+    disp = pd.concat([pd.DataFrame([top], columns=df.columns), disp], ignore_index=True)
+    css = pd.concat([pd.DataFrame([topcss], columns=df.columns), css], ignore_index=True)
     return disp.style.apply(lambda _: css, axis=None), list(df['Ticker'])
  
  
@@ -994,8 +991,8 @@ def app(user, auth):
                     sty, tick = pinned_table(rows, cols, ss['sortcol'], ss['sortasc'])
                     ev = st.dataframe(sty, hide_index=True, height=620, on_select=functools.partial(cb_colsort, 'tbl_' + etf),
                                       column_config=table_cfg(cols), selection_mode=['single-row', 'single-column'], key='tbl_' + etf)
-                    if ev.selection.rows and ev.selection.rows[0] >= 2:  # Zeile 0 = Summe, Zeile 1 = Trennlinie
-                        sym = tick[ev.selection.rows[0] - 2]
+                    if ev.selection.rows and ev.selection.rows[0] >= 1:  # Zeile 0 ist die Zusammenfassung
+                        sym = tick[ev.selection.rows[0] - 1]
         with t2:
             if cols:
                 srows = sector_rows(tuple(names.items()), demo)
