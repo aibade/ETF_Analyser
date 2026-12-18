@@ -482,7 +482,7 @@ def fmt_cell(k, v):
 def pinned_table(rows, cols, sortcol, asc):
     """Eine Tabelle: Zeile 0 = 'steigend/gesamt' (immer oben, nicht sortiert), darunter die Daten nach sortcol sortiert.
     Alles als Text (kein Mischtyp je Spalte); Farben kommen aus einem getrennten Style-Frame.
-    -> (Styler, Liste der Ticker in Anzeigereihenfolge ab Zeile 1)."""
+    -> (Styler, Liste der Ticker in Anzeigereihenfolge ab Zeile 2; Zeile 0 = Summe, Zeile 1 = Trennlinie)."""
     df, _ = make_table(rows, cols)
     if sortcol not in df.columns:
         sortcol = '1W %' if '1W %' in cols else cols[0]
@@ -492,18 +492,21 @@ def pinned_table(rows, cols, sortcol, asc):
         disp[c] = [fmt_cell(COLS[c], v) for v in df[c]]
         if COLS[c] in PCT:
             css[c] = ['' if pd.isna(v) else 'color:%s' % (UP if v >= 0 else DN) for v in df[c]]
-    top, topcss, bg = {'Ticker': '↑ / ges.', 'Name': 'steigend / gesamt'}, {}, 'background-color:#1e222d;font-weight:bold;'
+    top, topcss = {'Ticker': '↑ / ges.', 'Name': 'steigend / gesamt'}, {}
     for c in df.columns:
         top.setdefault(c, '')
-        topcss[c] = bg
+        topcss[c] = ''
     for c in cols:
         if COLS[c] in RISE:
             v = df[c].dropna()
             up, tot = int((v > 0).sum()), len(v)
             top[c] = '%d/%d' % (up, tot)
-            topcss[c] = bg + 'color:%s' % (UP if tot and up * 2 > tot else DN if tot and up * 2 < tot else '#d1d4dc')
-    disp = pd.concat([pd.DataFrame([top], columns=df.columns), disp], ignore_index=True)
-    css = pd.concat([pd.DataFrame([topcss], columns=df.columns), css], ignore_index=True)
+            topcss[c] = 'color:%s' % (UP if tot and up * 2 > tot else DN if tot and up * 2 < tot else '#9aa0a6')
+    # Trennlinie: Streamlit-Tabellen kennen keine Rahmenlinien -> eigene Zeile mit grauem Hintergrund
+    sep = {c: '' for c in df.columns}
+    sepcss = {c: 'background-color:#8a8f98' for c in df.columns}
+    disp = pd.concat([pd.DataFrame([top, sep], columns=df.columns), disp], ignore_index=True)
+    css = pd.concat([pd.DataFrame([topcss, sepcss], columns=df.columns), css], ignore_index=True)
     return disp.style.apply(lambda _: css, axis=None), list(df['Ticker'])
  
  
@@ -782,6 +785,22 @@ def load_user(user):
     ss['loaded'] = user
  
  
+def persist(user):
+    ss = st.session_state
+    if ss.get('loaded') != user or not ss.get('store_ok'):
+        return
+    data = {'ma': ss['ma'], 'extra': ss['extra'], 'draw': ss['draw'], 'pref': ss.get('pref', {}), 'hidden': ss.get('hidden', []), 'src': ss.get('src', {})}
+    blob = json.dumps(data, sort_keys=True)
+    if blob == ss.get('saved'):
+        return
+    try:
+        store_save(user, data)
+        ss['saved'], ss['store_err'] = blob, None
+    except Exception as e:
+        ss['store_err'] = 'Speichern fehlgeschlagen: %s' % e
+ 
+ 
+# ---------------------------------------------------------------- Callbacks (laufen VOR dem Neuaufbau der Seite -> ein Klick genuegt)
 def cb_add_ma():
     ss = st.session_state
     ss['ma'].append({'t': ss['mt'], 'n': int(ss['mn']), 'c': MA_COLORS[len(ss['ma']) % len(MA_COLORS)]})
@@ -975,8 +994,8 @@ def app(user, auth):
                     sty, tick = pinned_table(rows, cols, ss['sortcol'], ss['sortasc'])
                     ev = st.dataframe(sty, hide_index=True, height=620, on_select=functools.partial(cb_colsort, 'tbl_' + etf),
                                       column_config=table_cfg(cols), selection_mode=['single-row', 'single-column'], key='tbl_' + etf)
-                    if ev.selection.rows and ev.selection.rows[0] >= 1:  # Zeile 0 ist die Zusammenfassung
-                        sym = tick[ev.selection.rows[0] - 1]
+                    if ev.selection.rows and ev.selection.rows[0] >= 2:  # Zeile 0 = Summe, Zeile 1 = Trennlinie
+                        sym = tick[ev.selection.rows[0] - 2]
         with t2:
             if cols:
                 srows = sector_rows(tuple(names.items()), demo)
